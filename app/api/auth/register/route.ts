@@ -6,7 +6,17 @@ import { hashPassword, signSession, setSessionCookie, AUTH_ENABLED } from '@/lib
 const RegisterSchema = z.object({
   email: z.string().email().max(254),
   password: z.string().min(8).max(128),
+  /** Required when AUTH_INVITE_CODE is set on the server. */
+  inviteCode: z.string().max(256).optional(),
 })
+
+/**
+ * If AUTH_INVITE_CODE is set, registration requires the user to supply
+ * a matching `inviteCode`. Lets the deployment gate sign-ups to people
+ * who've been given the code without having to wire up an admin-only
+ * invite list. Unset = open registration.
+ */
+const EXPECTED_INVITE_CODE = process.env.AUTH_INVITE_CODE || ''
 
 export async function POST(req: NextRequest) {
   if (!AUTH_ENABLED) {
@@ -25,7 +35,13 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     )
   }
-  const { email, password } = parsed.data
+  const { email, password, inviteCode } = parsed.data
+
+  if (EXPECTED_INVITE_CODE) {
+    if (!inviteCode || inviteCode !== EXPECTED_INVITE_CODE) {
+      return NextResponse.json({ error: 'Invalid invite code' }, { status: 403 })
+    }
+  }
 
   if (findUserByEmail(email)) {
     return NextResponse.json({ error: 'Email already registered' }, { status: 409 })
@@ -39,4 +55,15 @@ export async function POST(req: NextRequest) {
   })
   setSessionCookie(res, token)
   return res
+}
+
+/**
+ * Lets the toolkit know whether to render the invite code input. Returns
+ * a boolean only — the actual code stays on the server.
+ */
+export async function GET() {
+  if (!AUTH_ENABLED) {
+    return NextResponse.json({ inviteRequired: false }, { status: 200 })
+  }
+  return NextResponse.json({ inviteRequired: !!EXPECTED_INVITE_CODE })
 }
