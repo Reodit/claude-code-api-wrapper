@@ -12,6 +12,9 @@ import {
   spawnClaudeStream,
   collectStream,
 } from '@/lib/claude-stream';
+import { AUTH_ENABLED, readSession, DAILY_QUOTA } from '@/lib/auth/session';
+import { countCallsLast24h, recordCall, pruneCallLog } from '@/lib/auth/db';
+import { ensureUserCwd, SAFE_TOOL_POLICY } from '@/lib/auth/cwd';
 
 export const maxDuration = 1200; // 20분
 
@@ -21,10 +24,56 @@ export const maxDuration = 1200; // 20분
  * POST /api/claude
  * Internally uses the streaming spawn, collects all events,
  * then returns the assembled JSON response.
+ *
+ * When AUTH_ENABLED=true the route requires a valid session cookie,
+ * applies a fixed safe tool policy (no Bash/Read/Write/Edit/Web/MCP),
+ * runs each call in a per-user cwd so Claude's memory file lands in an
+ * isolated directory, and enforces a daily quota per user.
  */
 export async function POST(request: NextRequest) {
+  let userCwd: string | undefined;
+  let userId: number | undefined;
+
+  // --- Auth gate ----------------------------------------------------------
+  if (AUTH_ENABLED) {
+    const session = readSession(request);
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    const { user } = session;
+    userId = user.id;
+
+    // Quota check (admins bypass).
+    if (user.role !== 'admin') {
+      const used = countCallsLast24h(user.id);
+      if (used >= DAILY_QUOTA) {
+        return NextResponse.json(
+          {
+            error: 'Daily quota exceeded',
+            quota: { daily: DAILY_QUOTA, used, remaining: 0 },
+          },
+          { status: 429 },
+        );
+      }
+    }
+
+    userCwd = ensureUserCwd(user.id);
+  }
+
   try {
-    const body = await request.json() as ClaudeRequestBody;
+    const incomingBody = (await request.json()) as ClaudeRequestBody;
+
+    // Server-enforced tool policy when auth is on. Strip whatever the client
+    // sent and replace with safe defaults — none of the dev-utils-toolkit AI
+    // features need tool calls, so we block everything that could touch the
+    // host filesystem, network, or MCP integrations.
+    const body: ClaudeRequestBody = AUTH_ENABLED
+      ? {
+          ...incomingBody,
+          allowedTools: SAFE_TOOL_POLICY.allowedTools,
+          disallowedTools: SAFE_TOOL_POLICY.disallowedTools,
+        }
+      : incomingBody;
 
     const prepared = await prepareRequest(body);
     if (!isPreparedRequest(prepared)) {
@@ -34,8 +83,19 @@ export async function POST(request: NextRequest) {
     const { augmentedPrompt, savedFiles } = prepared;
 
     try {
-      const { stream } = spawnClaudeStream(body, augmentedPrompt);
+      const { stream } = spawnClaudeStream(body, augmentedPrompt, { cwd: userCwd });
       const response = await collectStream(stream);
+
+      // Record the call for quota tracking. Don't block the response on
+      // logging failures.
+      if (AUTH_ENABLED && userId !== undefined) {
+        try {
+          recordCall(userId);
+          if (Math.random() < 0.05) pruneCallLog();
+        } catch (e) {
+          log('Claude', 'WARN', `Failed to record call: ${e instanceof Error ? e.message : e}`);
+        }
+      }
 
       return NextResponse.json(response);
     } catch (error: unknown) {

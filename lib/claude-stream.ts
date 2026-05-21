@@ -268,6 +268,7 @@ export function isPreparedRequest(result: PreparedRequest | { error: string }): 
 export function spawnClaudeStream(
   body: ClaudeRequestBody,
   augmentedPrompt: string,
+  opts?: { cwd?: string },
 ): { stream: ReadableStream<Uint8Array>; child: ChildProcess } {
   const claudePath = findClaudePath();
   const args = buildArgs(body, augmentedPrompt);
@@ -275,7 +276,7 @@ export function spawnClaudeStream(
   log('Claude', 'INFO', `Executing: ${claudePath} ${args.slice(0, -2).join(' ')} -p [${augmentedPrompt.length} chars]`);
 
   const child = spawn(claudePath, args, {
-    cwd: process.cwd(),
+    cwd: opts?.cwd || process.cwd(),
     env: buildSpawnEnv(),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
