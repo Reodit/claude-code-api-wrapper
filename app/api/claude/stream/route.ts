@@ -9,8 +9,8 @@ import {
   isPreparedRequest,
   spawnClaudeStream,
 } from '@/lib/claude-stream';
-import { AUTH_ENABLED, readSession, DAILY_QUOTA } from '@/lib/auth/session';
-import { countCallsLast24h, recordCall } from '@/lib/auth/db';
+import { AUTH_ENABLED, readSession } from '@/lib/auth/session';
+import { recordCall } from '@/lib/auth/db';
 import { ensureUserCwd, SAFE_TOOL_POLICY } from '@/lib/auth/cwd';
 
 export const maxDuration = 1200; // 20분
@@ -32,18 +32,8 @@ export async function POST(request: NextRequest) {
     if (!session) {
       return new Response(JSON.stringify({ error: 'Authentication required' }), { status: 401 });
     }
-    const { user } = session;
-    userId = user.id;
-    if (user.role !== 'admin') {
-      const used = countCallsLast24h(user.id);
-      if (used >= DAILY_QUOTA) {
-        return new Response(
-          JSON.stringify({ error: 'Daily quota exceeded', quota: { daily: DAILY_QUOTA, used, remaining: 0 } }),
-          { status: 429 },
-        );
-      }
-    }
-    userCwd = ensureUserCwd(user.id);
+    userId = session.user.id;
+    userCwd = ensureUserCwd(session.user.id);
   }
 
   let body: ClaudeRequestBody;

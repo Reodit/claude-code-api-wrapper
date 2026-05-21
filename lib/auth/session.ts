@@ -99,9 +99,3 @@ export async function verifyPassword(plain: string, hash: string): Promise<boole
 // --- Constants ---------------------------------------------------------------
 
 export const AUTH_ENABLED = process.env.AUTH_ENABLED === 'true'
-
-/**
- * Default daily quota. Admin role bypasses entirely. Override via env if
- * you want a different policy without redeploying code.
- */
-export const DAILY_QUOTA = Number(process.env.AUTH_DAILY_QUOTA || '50')

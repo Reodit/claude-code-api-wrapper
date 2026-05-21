@@ -12,8 +12,8 @@ import {
   spawnClaudeStream,
   collectStream,
 } from '@/lib/claude-stream';
-import { AUTH_ENABLED, readSession, DAILY_QUOTA } from '@/lib/auth/session';
-import { countCallsLast24h, recordCall, pruneCallLog } from '@/lib/auth/db';
+import { AUTH_ENABLED, readSession } from '@/lib/auth/session';
+import { recordCall, pruneCallLog } from '@/lib/auth/db';
 import { ensureUserCwd, SAFE_TOOL_POLICY } from '@/lib/auth/cwd';
 
 export const maxDuration = 1200; // 20분
@@ -35,29 +35,16 @@ export async function POST(request: NextRequest) {
   let userId: number | undefined;
 
   // --- Auth gate ----------------------------------------------------------
+  // No quota check — the wrapper hits a single shared Claude account, so
+  // we don't try to fairly divvy up usage. Per-user cwd still applies so
+  // memory stays isolated.
   if (AUTH_ENABLED) {
     const session = readSession(request);
     if (!session) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
-    const { user } = session;
-    userId = user.id;
-
-    // Quota check (admins bypass).
-    if (user.role !== 'admin') {
-      const used = countCallsLast24h(user.id);
-      if (used >= DAILY_QUOTA) {
-        return NextResponse.json(
-          {
-            error: 'Daily quota exceeded',
-            quota: { daily: DAILY_QUOTA, used, remaining: 0 },
-          },
-          { status: 429 },
-        );
-      }
-    }
-
-    userCwd = ensureUserCwd(user.id);
+    userId = session.user.id;
+    userCwd = ensureUserCwd(session.user.id);
   }
 
   try {
