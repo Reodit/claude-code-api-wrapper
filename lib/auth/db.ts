@@ -2,7 +2,7 @@
  * SQLite-backed auth + per-user prefs store.
  *
  * Schema:
- *   users(id, email, password_hash, role, created_at)
+ *   users(id, username, password_hash, role, created_at)
  *   user_prefs(user_id, pinned_json, recent_json, sessions_json, updated_at)
  *   call_log(user_id, ts)
  *
@@ -29,7 +29,7 @@ export function getDb(): Database.Database {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id            INTEGER PRIMARY KEY AUTOINCREMENT,
-      email         TEXT NOT NULL UNIQUE,
+      username      TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
       role          TEXT NOT NULL DEFAULT 'user',
       created_at    INTEGER NOT NULL
@@ -56,7 +56,7 @@ export function getDb(): Database.Database {
 
 export interface UserRow {
   id: number
-  email: string
+  username: string
   password_hash: string
   role: 'user' | 'admin'
   created_at: number
@@ -72,27 +72,27 @@ export interface PrefsRow {
 
 // --- Users -------------------------------------------------------------------
 
-export function findUserByEmail(email: string): UserRow | undefined {
+export function findUserByUsername(username: string): UserRow | undefined {
   return getDb()
-    .prepare<[string], UserRow>(`SELECT * FROM users WHERE email = ? COLLATE NOCASE`)
-    .get(email.toLowerCase())
+    .prepare<[string], UserRow>(`SELECT * FROM users WHERE username = ? COLLATE NOCASE`)
+    .get(username.toLowerCase())
 }
 
 export function findUserById(id: number): UserRow | undefined {
   return getDb().prepare<[number], UserRow>(`SELECT * FROM users WHERE id = ?`).get(id)
 }
 
-export function createUser(email: string, passwordHash: string, role: 'user' | 'admin' = 'user'): UserRow {
+export function createUser(username: string, passwordHash: string, role: 'user' | 'admin' = 'user'): UserRow {
   const now = Date.now()
   const info = getDb()
-    .prepare(`INSERT INTO users (email, password_hash, role, created_at) VALUES (?, ?, ?, ?)`)
-    .run(email.toLowerCase(), passwordHash, role, now)
+    .prepare(`INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)`)
+    .run(username.toLowerCase(), passwordHash, role, now)
   const id = Number(info.lastInsertRowid)
   // Seed empty prefs row.
   getDb()
     .prepare(`INSERT INTO user_prefs (user_id, updated_at) VALUES (?, ?)`)
     .run(id, now)
-  return { id, email: email.toLowerCase(), password_hash: passwordHash, role, created_at: now }
+  return { id, username: username.toLowerCase(), password_hash: passwordHash, role, created_at: now }
 }
 
 // --- Prefs -------------------------------------------------------------------

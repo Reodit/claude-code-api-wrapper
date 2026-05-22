@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { findUserByEmail } from '@/lib/auth/db'
+import { findUserByUsername } from '@/lib/auth/db'
 import { verifyPassword, signSession, setSessionCookie, AUTH_ENABLED } from '@/lib/auth/session'
 
 const LoginSchema = z.object({
-  email: z.string().email().max(254),
+  username: z.string().min(1).max(64),
   password: z.string().min(1).max(128),
 })
 
@@ -22,21 +22,21 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: 'Invalid input' }, { status: 400 })
   }
-  const { email, password } = parsed.data
+  const { username, password } = parsed.data
 
-  const user = findUserByEmail(email)
+  const user = findUserByUsername(username)
   if (!user) {
     // Same response shape as wrong password to not leak account existence.
-    return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })
+    return NextResponse.json({ error: 'Invalid username or password' }, { status: 401 })
   }
   const ok = await verifyPassword(password, user.password_hash)
   if (!ok) {
-    return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })
+    return NextResponse.json({ error: 'Invalid username or password' }, { status: 401 })
   }
 
   const token = signSession(user)
   const res = NextResponse.json({
-    user: { id: user.id, email: user.email, role: user.role },
+    user: { id: user.id, username: user.username, role: user.role },
   })
   setSessionCookie(res, token)
   return res

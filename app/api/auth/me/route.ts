@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
     authEnabled: true,
     user: {
       id: user.id,
-      email: user.email,
+      username: user.username,
       role: user.role,
     },
   })

@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { createUser, findUserByEmail } from '@/lib/auth/db'
+import { createUser, findUserByUsername } from '@/lib/auth/db'
 import { hashPassword, signSession, setSessionCookie, AUTH_ENABLED } from '@/lib/auth/session'
 
 const RegisterSchema = z.object({
-  email: z.string().email().max(254),
+  // 3-32 chars, alphanumeric + underscore + dash. Stored lowercase.
+  username: z
+    .string()
+    .min(3)
+    .max(32)
+    .regex(/^[a-zA-Z0-9_-]+$/, 'Username may only contain letters, numbers, underscore and dash'),
   password: z.string().min(8).max(128),
   /** Required when AUTH_INVITE_CODE is set on the server. */
   inviteCode: z.string().max(256).optional(),
@@ -35,7 +40,7 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     )
   }
-  const { email, password, inviteCode } = parsed.data
+  const { username, password, inviteCode } = parsed.data
 
   if (EXPECTED_INVITE_CODE) {
     if (!inviteCode || inviteCode !== EXPECTED_INVITE_CODE) {
@@ -43,15 +48,15 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  if (findUserByEmail(email)) {
-    return NextResponse.json({ error: 'Email already registered' }, { status: 409 })
+  if (findUserByUsername(username)) {
+    return NextResponse.json({ error: 'Username already taken' }, { status: 409 })
   }
 
   const hash = await hashPassword(password)
-  const user = createUser(email, hash)
+  const user = createUser(username, hash)
   const token = signSession(user)
   const res = NextResponse.json({
-    user: { id: user.id, email: user.email, role: user.role },
+    user: { id: user.id, username: user.username, role: user.role },
   })
   setSessionCookie(res, token)
   return res
